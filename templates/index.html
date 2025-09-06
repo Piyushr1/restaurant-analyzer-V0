@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Restaurant Site Analyzer - Bangalore</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; font-family: Arial, sans-serif; }
+        #map { height: 70vh; }
+        #results { height: 30vh; padding: 20px; overflow-y: auto; background: #f5f5f5; }
+        .result-card { background: white; margin: 10px 0; padding: 15px; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .score { font-size: 24px; font-weight: bold; color: #2196F3; }
+        .recommendation { font-weight: bold; }
+        .good { color: #4CAF50; }
+        .moderate { color: #FF9800; }
+        .poor { color: #F44336; }
+        #controls { position: absolute; top: 10px; right: 10px; z-index: 1000; background: white; padding: 10px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div id="controls">
+        <label>Restaurant Type:</label>
+        <select id="restaurantType">
+            <option value="casual">Casual Dining</option>
+            <option value="fast_food">Fast Food</option>
+            <option value="fine_dining">Fine Dining</option>
+        </select>
+    </div>
+    
+    <div id="map"></div>
+    
+    <div id="results">
+        <h3>Analysis Results</h3>
+        <p>Click anywhere on the map to analyze that location for restaurant potential.</p>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // Initialize map centered on Bangalore
+        const map = L.map('map').setView([12.9716, 77.5946], 11);
+        
+        // Add OpenStreetMap tiles
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+        
+        // Results counter
+        let analysisCount = 0;
+        
+        // Map click handler
+        map.on('click', async function(e) {
+            const lat = e.latlng.lat;
+            const lng = e.latlng.lng;
+            const restaurantType = document.getElementById('restaurantType').value;
+            
+            // Show loading
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<h3>Analyzing location...</h3><p>Please wait...</p>';
+            
+            try {
+                // Call analysis API
+                const response = await fetch(`/analyze?lat=${lat}&lng=${lng}&type=${restaurantType}`);
+                const data = await response.json();
+                
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+                
+                // Add marker to map
+                const marker = L.marker([lat, lng]).addTo(map);
+                marker.bindPopup(`
+                    <b>Analysis #${++analysisCount}</b><br>
+                    Score: ${data.opportunity_score}/10<br>
+                    ${data.recommendation}<br>
+                    Competitors: ${data.competitors_nearby}<br>
+                    Population: ${data.population_estimate.toLocaleString()}
+                `).openPopup();
+                
+                // Update results panel
+                displayResults(data);
+                
+            } catch (error) {
+                resultsDiv.innerHTML = `<h3>Error</h3><p>Analysis failed: ${error.message}</p>`;
+            }
+        });
+        
+        function displayResults(data) {
+            const scoreClass = data.opportunity_score >= 7 ? 'good' : 
+                             data.opportunity_score >= 5 ? 'moderate' : 'poor';
+            
+            const resultsHTML = `
+                <div class="result-card">
+                    <h3>Location Analysis #${analysisCount}</h3>
+                    <div class="score ${scoreClass}">${data.opportunity_score}/10</div>
+                    <div class="recommendation ${scoreClass}">${data.recommendation}</div>
+                    
+                    <h4>Key Metrics:</h4>
+                    <ul>
+                        <li><strong>Estimated Population (1km):</strong> ${data.population_estimate.toLocaleString()}</li>
+                        <li><strong>Nearby Competitors:</strong> ${data.competitors_nearby}</li>
+                        <li><strong>Restaurant Type:</strong> ${data.restaurant_type}</li>
+                        <li><strong>Coordinates:</strong> ${data.lat.toFixed(4)}, ${data.lng.toFixed(4)}</li>
+                    </ul>
+                    
+                    ${data.nearby_restaurants.length > 0 ? `
+                        <h4>Nearby Restaurants:</h4>
+                        <ul>
+                            ${data.nearby_restaurants.slice(0, 5).map(r => 
+                                `<li>${r.name} (${r.cuisine}) - ${r.distance}m away</li>`
+                            ).join('')}
+                        </ul>
+                    ` : '<p>No nearby restaurants found.</p>'}
+                </div>
+            `;
+            
+            document.getElementById('results').innerHTML = resultsHTML;
+        }
+        
+        // Check if data is loaded
+        fetch('/health')
+            .then(r => r.json())
+            .then(data => {
+                if (!data.data_loaded) {
+                    document.getElementById('results').innerHTML = 
+                        '<h3>Setup Required</h3><p>Please run data_collector.py first to download restaurant data.</p>';
+                }
+            });
+    </script>
+</body>
+</html>
